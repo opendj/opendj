@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const readline = require('readline');
 const fs = require('fs');
 const compression = require('compression');
@@ -7,7 +8,6 @@ const express = require('express');
 const app = express();
 const router = new express.Router();
 const cors = require('cors');
-const request = require('request-promise');
 const promiseRetry = require('promise-retry');
 const log4js = require('log4js')
 const log = log4js.getLogger();
@@ -58,25 +58,67 @@ const CACHE_CONFIG_XML = `<infinispan>
 
 
 
+let digestNonceCount = 0;
+
+async function fetchWithDigestAuth(url, options, username, password) {
+    const firstResponse = await fetch(url, options);
+    if (firstResponse.status !== 401) return firstResponse;
+
+    const wwwAuth = firstResponse.headers.get('www-authenticate');
+    if (!wwwAuth || !wwwAuth.startsWith('Digest')) return firstResponse;
+
+    const parseHeader = (header) => {
+        const params = {};
+        for (const match of header.matchAll(/(\w+)=(?:"([^"]+)"|([^,\s]+))/g)) {
+            params[match[1]] = match[2] || match[3];
+        }
+        return params;
+    };
+
+    const params = parseHeader(wwwAuth);
+    const nc = (++digestNonceCount).toString(16).padStart(8, '0');
+    const cnonce = crypto.randomBytes(16).toString('hex');
+    const method = options.method || 'GET';
+    const uri = new URL(url).pathname;
+
+    const ha1 = crypto.createHash('md5').update(`${username}:${params.realm}:${password}`).digest('hex');
+    const ha2 = crypto.createHash('md5').update(`${method}:${uri}`).digest('hex');
+    const response = params.qop
+        ? crypto.createHash('md5').update(`${ha1}:${params.nonce}:${nc}:${cnonce}:${params.qop}:${ha2}`).digest('hex')
+        : crypto.createHash('md5').update(`${ha1}:${params.nonce}:${ha2}`).digest('hex');
+
+    const authHeader = `Digest username="${username}", realm="${params.realm}", nonce="${params.nonce}", uri="${uri}", cnonce="${cnonce}", nc=${nc}, qop=${params.qop}, response="${response}", opaque="${params.opaque}", algorithm=MD5`;
+
+    const retryHeaders = new Headers(options.headers || {});
+    retryHeaders.set('Authorization', authHeader);
+    return fetch(url, { ...options, headers: retryHeaders });
+}
+
 async function createCache(name) {
   try {
     log.trace("try to create Cache");
 
-    let result = await request({
-        method: 'POST',
-        uri: 'http://' + DATAGRID_URL + '/rest/v2/caches/' + name,
-        body: CACHE_CONFIG_XML,
-        headers: {
-            "Content-Type": "application/xml"
+    const response = await fetchWithDigestAuth(
+        'http://' + DATAGRID_URL + '/rest/v2/caches/' + name,
+        {
+            method: 'POST',
+            body: CACHE_CONFIG_XML,
+            headers: { "Content-Type": "application/xml" },
+            signal: AbortSignal.timeout(10000)
         },
-        auth: {
-            user: DATAGRID_USER,
-            password: DATAGRID_PSWD,
-            sendImmediately: false
-        },
-
-        timeout: 10000
-    });
+        DATAGRID_USER,
+        DATAGRID_PSWD
+    );
+    if (!response.ok) {
+        const body = await response.text();
+        if (body && body.includes("ISPN000507")) {
+            log.trace("cache already exists, error is ignored");
+            return;
+        }
+        const err = new Error(`Cache creation failed: ${response.status}`);
+        err.error = body;
+        throw err;
+    }
     log.info("CREATED cache %s", name);
   } catch (createErr){
     if (createErr.error && createErr.error.includes("ISPN000507")) {
@@ -509,13 +551,16 @@ async function addAccountToEvent(event, account, spotifyUser) {
     log.debug("Register new account/provider with event service");
     let provider = createProviderFromAccountAndUser(account, spotifyUser);
     try {
-        const playlist = await request({
+        const providerResponse = await fetch(PLAYLIST_PROVIDER_URL + 'events/' + account.eventID + '/providers', {
             method: 'POST',
-            uri: PLAYLIST_PROVIDER_URL + 'events/' + account.eventID + '/providers',
-            body: provider,
-            json: true,
-            timeout: 1000
+            body: JSON.stringify(provider),
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(1000)
         });
+        if (!providerResponse.ok) {
+            throw new Error(`Register provider failed: ${providerResponse.status}`);
+        }
+        const playlist = await providerResponse.json();
         log.trace("playlist from event service after register new account", playlist);
         if (playlist && playlist.isPlaying && playlist.currentTrack && playlist.currentTrack.id && playlist.currentTrack.provider.startsWith('spotify')) {
             log.trace("playlist is currently playing a spotify track - let's play it on the new account, too");
@@ -540,13 +585,16 @@ async function addAccountToEvent(event, account, spotifyUser) {
 async function removeAccountFromEvent(event, account) {
     log.trace('begin removeAccountFromEvent');
     delete event.accounts[account.accountID];
-    let newListOfProviders = await request({
+    const deleteResponse = await fetch(PLAYLIST_PROVIDER_URL + 'events/' + account.eventID + '/providers', {
         method: 'DELETE',
-        uri: PLAYLIST_PROVIDER_URL + 'events/' + account.eventID + '/providers',
-        body: { id: account.accountID },
-        json: true,
-        timeout: 1000
+        body: JSON.stringify({ id: account.accountID }),
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(1000)
     });
+    if (!deleteResponse.ok) {
+        throw new Error(`Remove provider failed: ${deleteResponse.status}`);
+    }
+    let newListOfProviders = await deleteResponse.json();
 
     try {
         await pause(account);

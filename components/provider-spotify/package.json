@@ -6,12 +6,9 @@
         "test:integration": "tape test/integration/*.js | tap-spec",
         "test:integration:undeploy": "nodeshift --strictSSL=false undeploy",
         "lint": "xo",
-        "prepare": "echo 'To confirm CVE compliance, run \"npm run security-check\"' ",
-        "security-check": "nsp check",
         "coverage": "nyc npm test",
         "coveralls": "nyc npm test && nyc report --reporter=text-lcov | coveralls",
         "ci": "npm run lint && npm run coveralls",
-        "dependencyCheck": "szero . --ci",
         "release": "standard-version -a",
         "openshift": "nodeshift --strictSSL=false --dockerImage=registry.access.redhat.com/rhoar-nodejs/nodejs-10",
         "start": " node ."
@@ -44,7 +41,6 @@
         "rhoaster": "^0.4.1",
         "standard-version": "^9.1.1",
         "supertest": "^3.4.2",
-        "szero": "^1.0.0",
         "tap-spec": "~5.0.0",
         "tape": "^4.13.2",
         "xo": "^0.38.2"
@@ -55,11 +51,8 @@
         "cors": "^2.8.5",
         "express": "4.16.0",
         "infinispan": "^0.16.0",
-        "license-reporter": "^1.2.2",
         "log4js": "^4.5.1",
         "promise-retry": "^1.1.1",
-        "request": "^2.88.2",
-        "request-promise": "^4.2.5",
         "spotify-web-api-node": "^5.0.2"
     }
 }
