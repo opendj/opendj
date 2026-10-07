@@ -8,10 +8,16 @@ const express = require('express');
 const app = express();
 const router = new express.Router();
 const cors = require('cors');
-const promiseRetry = require('promise-retry');
 const log4js = require('log4js')
-const log = log4js.getLogger();
-log.level = process.env.LOG_LEVEL || "trace";
+const LOG_LEVEL = process.env.LOG_LEVEL || "trace";
+log4js.configure({
+    appenders: { out: { type: 'stdout' } },
+    categories: {
+        default: { appenders: ['out'], level: 'info' },
+        app: { appenders: ['out'], level: LOG_LEVEL },
+    },
+});
+const log = log4js.getLogger('app');
 
 const PORT = process.env.PORT || 8081;
 const COMPRESS_RESULT = process.env.COMPRESS_RESULT || "true";
@@ -60,7 +66,7 @@ const CACHE_CONFIG_XML = `<infinispan>
 
 let digestNonceCount = 0;
 
-async function fetchWithDigestAuth(url, options, username, password) {
+async function fetchWithDigestAuth (url, options, username, password) {
     const firstResponse = await fetch(url, options);
     if (firstResponse.status !== 401) return firstResponse;
 
@@ -94,43 +100,43 @@ async function fetchWithDigestAuth(url, options, username, password) {
     return fetch(url, { ...options, headers: retryHeaders });
 }
 
-async function createCache(name) {
-  try {
-    log.trace("try to create Cache");
+async function createCache (name) {
+    try {
+        log.trace("try to create Cache");
 
-    const response = await fetchWithDigestAuth(
-        'http://' + DATAGRID_URL + '/rest/v2/caches/' + name,
-        {
-            method: 'POST',
-            body: CACHE_CONFIG_XML,
-            headers: { "Content-Type": "application/xml" },
-            signal: AbortSignal.timeout(10000)
-        },
-        DATAGRID_USER,
-        DATAGRID_PSWD
-    );
-    if (!response.ok) {
-        const body = await response.text();
-        if (body && body.includes("ISPN000507")) {
-            log.trace("cache already exists, error is ignored");
-            return;
+        const response = await fetchWithDigestAuth(
+            'http://' + DATAGRID_URL + '/rest/v2/caches/' + name,
+            {
+                method: 'POST',
+                body: CACHE_CONFIG_XML,
+                headers: { "Content-Type": "application/xml" },
+                signal: AbortSignal.timeout(10000)
+            },
+            DATAGRID_USER,
+            DATAGRID_PSWD
+        );
+        if (!response.ok) {
+            const body = await response.text();
+            if (body && body.includes("ISPN000507")) {
+                log.trace("cache already exists, error is ignored");
+                return;
+            }
+            const err = new Error(`Cache creation failed: ${response.status}`);
+            err.error = body;
+            throw err;
         }
-        const err = new Error(`Cache creation failed: ${response.status}`);
-        err.error = body;
-        throw err;
+        log.info("CREATED cache %s", name);
+    } catch (createErr){
+        if (createErr.error && createErr.error.includes("ISPN000507")) {
+            log.trace("cache already exists, error is ignored");
+        } else {
+            throw createErr;
+        }
     }
-    log.info("CREATED cache %s", name);
-  } catch (createErr){
-    if (createErr.error && createErr.error.includes("ISPN000507")) {
-      log.trace("cache already exists, error is ignored");
-    } else {
-      throw createErr;
-    }
-  }
 }
 
 
-async function connectToCache(name) {
+async function connectToCache (name) {
     let cache = null;
     try {
         log.debug("begin connectToCache %s", name);
@@ -138,42 +144,42 @@ async function connectToCache(name) {
         let host = splitter[0];
         let port = splitter[1];
         cache = await datagrid.client([{ host: host, port: port }], {
-          cacheName: name,
-          authentication: {
-            enabled: true,
-            saslMechanism: 'DIGEST-MD5',
-            userName: DATAGRID_USER,
-            password: DATAGRID_PSWD,
-            serverName: 'infinispan'},
-          dataFormat : {
-            keyType: 'text/plain',
-            valueType: 'text/plain'
+            cacheName: name,
+            authentication: {
+                enabled: true,
+                saslMechanism: 'DIGEST-MD5',
+                userName: DATAGRID_USER,
+                password: DATAGRID_PSWD,
+                serverName: 'infinispan'},
+            dataFormat : {
+                keyType: 'text/plain',
+                valueType: 'text/plain'
             }});
         readyState.datagridClient = true;
         log.debug("connected to grid %s", name);
     } catch (err) {
-      if ((""+err).includes("CacheNotFoundException")) {
-        await createCache(name);
-        cache = connectToCache(name);
-      } else {
-        log.error("Shit hit the fan", err);
-        readyState.datagridClient = false;
-        readyState.lastError = err;
-        throw "DataGrid connection FAILED with err " + err;
-      }
+        if ((""+err).includes("CacheNotFoundException")) {
+            await createCache(name);
+            cache = connectToCache(name);
+        } else {
+            log.error("Shit hit the fan", err);
+            readyState.datagridClient = false;
+            readyState.lastError = err;
+            throw "DataGrid connection FAILED with err " + err;
+        }
     }
 
     cacheNames.set(cache, name);
     return cache;
 }
 
-function getCacheByName(name) {
+function getCacheByName (name) {
     if (name === "TRACKS") return cacheTracks;
     if (name === "PROVIDER_SPOTIFY_STATE") return cacheState;
     return null;
 }
 
-function disconnectFromCache(cache) {
+function disconnectFromCache (cache) {
     if (cache) {
         try {
             cache.disconnect();
@@ -183,7 +189,7 @@ function disconnectFromCache(cache) {
     }
 }
 
-async function checkGridConnection() {
+async function checkGridConnection () {
     log.trace("begin checkGridConnection");
     let result = false;
     for (let i = 0; i < 3; i++) {
@@ -209,7 +215,7 @@ async function checkGridConnection() {
     return result;
 }
 
-async function connectAllCaches() {
+async function connectAllCaches () {
     log.trace("begin connectAllCaches");
     disconnectFromCache(cacheTracks);
     disconnectFromCache(cacheState);
@@ -219,11 +225,11 @@ async function connectAllCaches() {
     log.trace("end connectAllCaches");
 }
 
-function sleep(ms) {
+function sleep (ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function getFromCache(cache, key) {
+async function getFromCache (cache, key) {
     let lastErr = null;
     let name = cacheNames.get(cache);
     for (let attempt = 1; attempt <= GRID_RETRY_MAX + 1; attempt++) {
@@ -252,7 +258,7 @@ async function getFromCache(cache, key) {
     throw lastErr;
 }
 
-async function putIntoCache(cache, key, value) {
+async function putIntoCache (cache, key, value) {
     log.trace("begin putIntoCache key=%s", key);
     let lastErr = null;
     let name = cacheNames.get(cache);
@@ -281,25 +287,25 @@ async function putIntoCache(cache, key, value) {
     throw lastErr;
 }
 
-function putIntoCacheAsync(cache, key, value) {
+function putIntoCacheAsync (cache, key, value) {
     log.trace("begin putIntoCacheAsync key=%s", key);
     putIntoCache(cache, key, value)
-        .then(function() {
+        .then(function () {
             log.trace("putIntoCacheAsync success");
         })
-        .catch(function(err) {
+        .catch(function (err) {
             log.warn("putIntoCacheAsync failed after all retries - ignoring error %s", err);
         });
     log.trace("end putIntoCacheAsync");
 }
 
-function fireEventStateChange(event) {
+function fireEventStateChange (event) {
     log.trace("begin fireEventStateChange");
     putIntoCacheAsync(cacheState, event.eventID, event);
     log.trace("end fireEventStateChange");
 }
 
-function handleCacheError(cache, err) {
+function handleCacheError (cache, err) {
     log.fatal("!!! Cache error - all retries exhausted. Terminating !!!", err);
     readyState.datagridClient = false;
     readyState.lastError = err;
@@ -342,6 +348,18 @@ const SPOTIFY_RETRY_TIMEOUT_MAX = process.env.SPOTIFY_RETRY_TIMEOUT_MAX || "2500
 const MAX_ACCOUNTS_PER_EVENT = process.env.MAX_ACCOUNTS_PER_EVENT || "20";
 const MAX_PLAY_ERRORS = process.env.MAX_PLAY_ERRORS || "3";
 
+async function retry (fn, { retries, minTimeout, maxTimeout }) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await fn(attempt);
+        } catch (err) {
+            if (attempt > retries) throw err;
+            const delay = Math.min(minTimeout * Math.pow(2, attempt - 1), maxTimeout);
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+    }
+}
+
 // Map of Spotify API Objects:
 // Key: EventID-AccountID
 // Value: SpotifyWebApi Object
@@ -375,7 +393,7 @@ const accountPrototype = {
     currentDevice: "",
 };
 
-async function ensureNewEventVersionWithAccounts(event) {
+async function ensureNewEventVersionWithAccounts (event) {
     if ('accounts' in event) return;
     try {
         log.info('converting event with id %s to new structure', event.eventID);
@@ -389,7 +407,7 @@ async function ensureNewEventVersionWithAccounts(event) {
         event.accounts = {};
         updateAccountFromSpotifyUser(account, spotifyUser.body, event.owner);
         await addAccountToEvent(event, account, spotifyUser);
-        fireEventStateChange(eventState);
+        fireEventStateChange(event);
     } catch (err) {
         log.error('converting event to new structure failed, removing it from cache');
         await cacheState.remove(event.eventID);
@@ -397,7 +415,7 @@ async function ensureNewEventVersionWithAccounts(event) {
 }
 
 
-function getTemporarySpotifyApi() {
+function getTemporarySpotifyApi () {
     log.trace("begin getTemporarySpotifyApi clientId=>%s<, clientSecret=>%s<, redirectUri=>%s<", spotifyClientID, spotifyClientSecret, spotifyRedirectUri);
     return new SpotifyWebApi({
         clientId: spotifyClientID,
@@ -406,7 +424,7 @@ function getTemporarySpotifyApi() {
     });
 }
 
-function getAnyAccountForEvent(event) {
+function getAnyAccountForEvent (event) {
     log.trace("begin getAnyAccountForEvent");
     const accounts = Object.entries(event.accounts);
     if (accounts.length == 0) {
@@ -421,12 +439,12 @@ function getAnyAccountForEvent(event) {
     return accounts[0][1];
 }
 
-function getSpotifyApiForEvent(event) {
+function getSpotifyApiForEvent (event) {
     log.trace("begin getSpotifyApiForEvent");
     return getSpotifyApiForAccount(getAnyAccountForEvent(event))
 }
 
-function getSpotifyApiForAccount(account) {
+function getSpotifyApiForAccount (account) {
     let id = account.eventID + "-" + account.accountID;
     let spotifyApi = mapOfSpotifyApis[id];
     log.trace("begin getSpotifyApiForAccount", id);
@@ -454,7 +472,7 @@ function getSpotifyApiForAccount(account) {
     return spotifyApi;
 }
 
-function getAccountForEvent(event, accountID) {
+function getAccountForEvent (event, accountID) {
     log.trace("begin getAccountForEvent eventID=%s, accountID=%s", event.eventID, accountID);
     let account = event.accounts[accountID];
     if (account) {
@@ -469,7 +487,7 @@ function getAccountForEvent(event, accountID) {
     return account;
 }
 
-async function getEvent(eventID) {
+async function getEvent (eventID) {
     log.trace("begin getEvent id=%s", eventID);
     let eventState = await getFromCache(cacheState, eventID);
     if (eventState == null) {
@@ -486,14 +504,14 @@ async function getEvent(eventID) {
 }
 
 
-function updateTokensFromSpotifyBody(account, body) {
+function updateTokensFromSpotifyBody (account, body) {
     let now = new Date();
     log.trace("begin updateEventTokensFromSpotifyBody body=", body);
     if (body['access_token']) {
         log.trace("received new access token");
         account.access_token = body['access_token'];
     } else {
-        log.error("THIS SHOULD NOT HAPPEN: received no new access token upon refresh, eventState=%s body=%s", JSON.stringify(eventState), JSON.stringify(body));
+        log.error("THIS SHOULD NOT HAPPEN: received no new access token upon refresh, account=%s body=%s", JSON.stringify(account), JSON.stringify(body));
     }
 
     if (body['refresh_token']) {
@@ -506,7 +524,7 @@ function updateTokensFromSpotifyBody(account, body) {
     log.trace("end updateEventTokensFromSpotifyBody account=", account);
 }
 
-function updateAccountFromSpotifyUser(account, spotifyUser, openDJUser) {
+function updateAccountFromSpotifyUser (account, spotifyUser, openDJUser) {
     log.trace("begin updateAccountFromSpotifyUser");
     account.accountID = spotifyUser.id;
     account.email = spotifyUser.email;
@@ -515,7 +533,7 @@ function updateAccountFromSpotifyUser(account, spotifyUser, openDJUser) {
     log.trace("end updateAccountFromSpotifyUser account=", account);
 }
 
-function createProviderFromAccountAndUser(account, user) {
+function createProviderFromAccountAndUser (account, user) {
     let provider = {
         type: 'spotify',
         id: user.id,
@@ -531,7 +549,7 @@ function createProviderFromAccountAndUser(account, user) {
     return provider;
 }
 
-async function addAccountToEvent(event, account, spotifyUser) {
+async function addAccountToEvent (event, account, spotifyUser) {
     log.trace('begin addAccountToEvent');
     let trackStarted = false;
 
@@ -582,7 +600,7 @@ async function addAccountToEvent(event, account, spotifyUser) {
     return trackStarted;
 }
 
-async function removeAccountFromEvent(event, account) {
+async function removeAccountFromEvent (event, account) {
     log.trace('begin removeAccountFromEvent');
     delete event.accounts[account.accountID];
     const deleteResponse = await fetch(PLAYLIST_PROVIDER_URL + 'events/' + account.eventID + '/providers', {
@@ -614,7 +632,7 @@ async function removeAccountFromEvent(event, account) {
 // Read https://developer.spotify.com/documentation/general/guides/authorization-guide/ to
 // understand this, esp. the references to the the steps.
 // step1: - generate the login URL / redirect....
-router.get('/events/:eventID/providers/spotify/login', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/login', async function (req, res) {
     log.debug("getSpotifyLoginURL");
     let eventID = req.params.eventID;
     let spotifyApi = getTemporarySpotifyApi();
@@ -630,7 +648,7 @@ router.get('/events/:eventID/providers/spotify/login', async function(req, res) 
 // This is Step 2 of the Authorization Code Flow:
 // Redirected from Spotify AccountsService after user Consent.
 // We receive a code and need to trade that code into tokens:
-router.get('/auth_callback', async function(req, res) {
+router.get('/auth_callback', async function (req, res) {
     log.trace("auth_callback start req=%s", JSON.stringify(req.query));
     let code = req.query.code;
     let state = req.query.state;
@@ -666,7 +684,7 @@ router.get('/auth_callback', async function(req, res) {
         await spotifyApi.play({ uris: ["spotify:track:4u7EnebtmKWzUH433cf5Qv"], device_id: account.currentDevice });
 
         log.debug("Don't forget to stop it after 10seconds")
-        let stopFreddy = setTimeout(async function() {
+        let stopFreddy = setTimeout(async function () {
             try {
                 await spotifyApi.pause({ device_id: account.currentDevice });
             } catch (err) {
@@ -725,7 +743,7 @@ router.get('/auth_callback', async function(req, res) {
 // Step 3 is using the access_token - omitted here for obvious reasons.
 
 // Step 4 of the flow - refresh tokens!
-async function refreshAccessTokenForAccount(event, account) {
+async function refreshAccessTokenForAccount (event, account) {
     let stateChanged = false;
     log.trace("begin refreshAccessToken eventID=%s, account=%s", event.eventID, account.display);
 
@@ -782,7 +800,7 @@ async function refreshAccessTokenForAccount(event, account) {
     return stateChanged;
 }
 
-async function refreshAccessTokensForEvent(event) {
+async function refreshAccessTokensForEvent (event) {
     log.trace('begin refreshAccessTokensForEvent');
     let stateChanged = false;
     for (const account of Object.values(event.accounts)) {
@@ -795,7 +813,7 @@ async function refreshAccessTokensForEvent(event) {
     log.trace('end refreshAccessTokensForEvent');
 }
 
-async function refreshExpiredTokens() {
+async function refreshExpiredTokens () {
     log.trace("refreshExpiredTokens begin");
     try {
         let it = await cacheState.iterator(10);
@@ -829,23 +847,23 @@ async function refreshExpiredTokens() {
 const mapOfSimpleGenres = new Map();
 const mapOfGenreCoordinates = new Map(); // Key: String Genre Name, Value: {x, y, w}
 
-async function loadSimplifiedGenresFromFile() {
+async function loadSimplifiedGenresFromFile () {
     log.trace("begin loadSimplifiedGenresFromFile");
     let rl = readline.createInterface({
         input: fs.createReadStream('genresSimplified.txt')
     });
 
     let line_no = 0;
-    rl.on('line', function(line) {
+    rl.on('line', function (line) {
         line_no++;
         mapOfSimpleGenres.set(line, line_no);
     });
-    rl.on('close', function(line) {
+    rl.on('close', function (line) {
         log.info('Loaded %s simple genres', line_no);
     });
 }
 
-function loadGenreMapFromFile() {
+function loadGenreMapFromFile () {
     const genreMap = require("./genreMap/genreMap.json");
     // Genre Map provides absolute coordinates for each genre.
     // We want to provide normalized coordinates ranging from 0.0 -> 1.0
@@ -862,14 +880,14 @@ function loadGenreMapFromFile() {
     log.info('Loaded genre map with %s genres', mapOfGenreCoordinates.size);
 }
 
-function getFirstGenreFromComplexGenreString(complexGenreString) {
+function getFirstGenreFromComplexGenreString (complexGenreString) {
     return complexGenreString.split(",")[0];
 
 }
 // Reduces a genre string like
 // "album rock, blues-rock, classic rock, hard rock, psychedelic rock, rock"
 // to simple "rock"
-function simplifyGenre(complexGenreString) {
+function simplifyGenre (complexGenreString) {
     log.trace("begin simplifyGenre");
 
     let simpleGenre = null;
@@ -919,7 +937,7 @@ function simplifyGenre(complexGenreString) {
     return simpleGenre;
 }
 
-function mapSpotifyTrackToOpenDJTrack(sptTrack) {
+function mapSpotifyTrackToOpenDJTrack (sptTrack) {
     let odjTrack = {};
     odjTrack.id = sptTrack.id;
     odjTrack.name = sptTrack.name;
@@ -958,7 +976,7 @@ function mapSpotifyTrackToOpenDJTrack(sptTrack) {
 }
 
 
-function mapSpotifySearchResultToOpenDJSearchResult(spotifyResult) {
+function mapSpotifySearchResultToOpenDJSearchResult (spotifyResult) {
     let result = [];
     for (let sptTrack of spotifyResult.tracks.items) {
         result.push(mapSpotifyTrackToOpenDJTrack(sptTrack));
@@ -967,17 +985,17 @@ function mapSpotifySearchResultToOpenDJSearchResult(spotifyResult) {
     return result;
 }
 
-function timesCharExistInString(str, chr) {
+function timesCharExistInString (str, chr) {
     let total = 0,
         last_location = 0,
         single_char = (chr + '')[0];
-    while (last_location = str.indexOf(single_char, last_location) + 1) {
+    while ((last_location = str.indexOf(single_char, last_location) + 1)) {
         total = total + 1;
     }
     return total;
 };
 
-function collapseArrayIntoSingleString(currentString, arrayOfStrings, maxEntries) {
+function collapseArrayIntoSingleString (currentString, arrayOfStrings, maxEntries) {
     log.trace("begin collapseArrayIntoSingleString current=%s, array=%s, max=%i", currentString, arrayOfStrings, maxEntries);
     let result = currentString;
 
@@ -997,7 +1015,7 @@ function collapseArrayIntoSingleString(currentString, arrayOfStrings, maxEntries
     return result;
 }
 
-function mapSpotifyTrackResultsToOpenDJTrack(trackResult, albumResult, artistResult, audioFeaturesResult) {
+function mapSpotifyTrackResultsToOpenDJTrack (trackResult, albumResult, artistResult, audioFeaturesResult) {
     log.trace("begin mapSpotifyTrackResultsToOpenDJTrack");
     let result = {};
     if (trackResult && trackResult.body) {
@@ -1056,7 +1074,7 @@ function mapSpotifyTrackResultsToOpenDJTrack(trackResult, albumResult, artistRes
     return result;
 }
 
-function mapSpotifyPlaylistToOpenDJPlaylist(playlist) {
+function mapSpotifyPlaylistToOpenDJPlaylist (playlist) {
     return {
         id: playlist.id,
         name: playlist.name,
@@ -1065,7 +1083,7 @@ function mapSpotifyPlaylistToOpenDJPlaylist(playlist) {
     };
 }
 
-async function getTrackDetails(account, trackID) {
+async function getTrackDetails (account, trackID) {
     log.trace("begin getTrackDetails eventID=%s-%s, trackID=%s", account.eventID, account.display, trackID);
 
     let trackResult = null;
@@ -1103,7 +1121,7 @@ async function getTrackDetails(account, trackID) {
 
         // #2: Get get Track Audio Features (danceability, energy and stuff):
         log.trace("getAudioFeaturesForTrack()");
-// DFR 2025-12-25: This creates a 403???:
+        // DFR 2025-12-25: This creates a 403???:
         //        audioFeaturesResult = api.getAudioFeaturesForTrack(trackID);
 
         // When we have trackResult we get the album and artist ID , and with that, we can make call
@@ -1115,7 +1133,7 @@ async function getTrackDetails(account, trackID) {
             log.info("getTrack() failed with error:" + err);
 
             // Need to handle audioFeaturesResult which might respond later to avoid "unhandeled promise rejection warnings" - we can ignore that one.
-            audioFeaturesResult.catch(function(err2) {
+            audioFeaturesResult.catch(function (err2) {
                 log.debug("ignoring concurrent GetaudioFeatureResult error while handling getTrack() err=%s" + err2);
             });
 
@@ -1178,7 +1196,7 @@ async function getTrackDetails(account, trackID) {
 }
 
 
-async function pause(account) {
+async function pause (account) {
     log.trace("begin pauseAccount");
 
     let api = getSpotifyApiForAccount(account);
@@ -1191,7 +1209,7 @@ async function pause(account) {
 }
 
 
-async function pauseEvent(event) {
+async function pauseEvent (event) {
     log.trace("begin pauseEvent");
 
     // Fan out calls for every account in parallel:
@@ -1204,7 +1222,7 @@ async function pauseEvent(event) {
     log.trace("end pauseEvent");
 }
 
-async function play(event, account, trackID, pos) {
+async function play (event, account, trackID, pos) {
     log.trace("begin play");
 
     log.debug("play eventID=%s-%s, trackID=%s, pos=%s", account.eventID, account.display, trackID, pos);
@@ -1249,9 +1267,9 @@ async function play(event, account, trackID, pos) {
     // with the device. Thus we re-try
     // before getting into fancy error handling:
     try {
-        await promiseRetry(function(retry, number) {
-            log.debug("call spotify play, try #", number);
-            return api.play(options).catch(retry);
+        await retry(function (attempt) {
+            log.debug("call spotify play, try #", attempt);
+            return api.play(options);
         }, { retries: SPOTIFY_RETRIES, minTimeout: SPOTIFY_RETRY_TIMEOUT_MIN, maxTimeout: SPOTIFY_RETRY_TIMEOUT_MAX });
 
         log.info("PLAY ok %s#%s", account.eventID, account.display);
@@ -1300,7 +1318,7 @@ async function play(event, account, trackID, pos) {
     return result;
 }
 
-async function playEvent(eventID, trackID, pos) {
+async function playEvent (eventID, trackID, pos) {
     log.trace("begin playEvent eventID=%s, trackID=s, pos=%s", eventID, trackID, pos);
 
     let event = await getEvent(eventID);
@@ -1363,7 +1381,7 @@ async function playEvent(eventID, trackID, pos) {
     log.trace("end playEvent");
 }
 
-async function handlePlayError(err, options, event, account, api) {
+async function handlePlayError (err, options, event, account, api) {
     log.debug("Play failed despite retry. err=" + err);
     if (SPOTIFY_AUTOSELECT_DEVICE && ("" + err).includes("Not Found")) {
         log.debug("expected shit happend - device not found - try autoselect a device");
@@ -1373,9 +1391,9 @@ async function handlePlayError(err, options, event, account, api) {
 
             log.debug("AutoSelect did change device setting, so play it again, same!");
             options.device_id = account.currentDevice;
-            await promiseRetry(function(retry, number) {
-                log.debug("call spotify play, try #", number);
-                return api.play(options).catch(retry);
+            await retry(function (attempt) {
+                log.debug("call spotify play, try #", attempt);
+                return api.play(options);
             }, { retries: SPOTIFY_RETRIES, minTimeout: SPOTIFY_RETRY_TIMEOUT_MIN, maxTimeout: SPOTIFY_RETRY_TIMEOUT_MAX });
         } else {
             log.error("handlePlayError: autoSelectDevice did not change device setting, escalating initial problem");
@@ -1388,7 +1406,7 @@ async function handlePlayError(err, options, event, account, api) {
 }
 
 
-async function autoSelectDevice(api, account, event) {
+async function autoSelectDevice (api, account, event) {
     log.trace("begin autoSelectDevice");
 
     log.debug("Asking spotify about available devices");
@@ -1424,7 +1442,7 @@ async function autoSelectDevice(api, account, event) {
     return result;
 }
 
-async function changeVolumeForAccount(account, action) {
+async function changeVolumeForAccount (account, action) {
     log.trace('begin changeVolumeForAccount');
     let api = getSpotifyApiForAccount(account);
     let currentState = await api.getMyCurrentPlaybackState();
@@ -1493,11 +1511,11 @@ app.use(cors());
 app.use(express.json());
 
 
-function handleFatalError() {
+function handleFatalError () {
     process.exit(44);
 }
 
-function handleError(err, response) {
+function handleError (err, response) {
     log.error('Error: ' + err);
     if (err.code && err.msg) {
         response.status(500).send(err);
@@ -1510,23 +1528,23 @@ function handleError(err, response) {
     }
 }
 
-router.get('/events/:eventID/providers/spotify/currentTrack', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/currentTrack', async function (req, res) {
     log.debug("getCurrentTrack");
 
     let eventID = req.params.eventID;
     let event = await getEvent(eventID);
     let api = getSpotifyApiForEvent(event);
 
-    api.getMyCurrentPlaybackState({}).then(function(data) {
+    api.getMyCurrentPlaybackState({}).then(function (data) {
         log.debug("Now Playing: ", data.body);
         res.send(data.body);
-    }, function(err) {
+    }, function (err) {
         handleError(err, res);
     });
 });
 
 
-async function getAvailableDevicesForAccount(account) {
+async function getAvailableDevicesForAccount (account) {
     let api = getSpotifyApiForAccount(account);
     let data = await api.getMyDevices();
 
@@ -1547,7 +1565,7 @@ async function getAvailableDevicesForAccount(account) {
     return result;
 }
 
-router.get('/events/:eventID/providers/spotify/devices', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/devices', async function (req, res) {
     log.trace("getAvailableDevices begin");
 
     try {
@@ -1565,7 +1583,7 @@ router.get('/events/:eventID/providers/spotify/devices', async function(req, res
     log.trace("getAvailableDevices end");
 });
 
-router.post('/events/:eventID/providers/spotify/devices', async function(req, res) {
+router.post('/events/:eventID/providers/spotify/devices', async function (req, res) {
     log.trace("begin route post device");
 
     try {
@@ -1598,7 +1616,7 @@ router.post('/events/:eventID/providers/spotify/devices', async function(req, re
     log.trace("end route post device");
 });
 
-router.post('/events/:eventID/providers/spotify/volume', async function(req, res) {
+router.post('/events/:eventID/providers/spotify/volume', async function (req, res) {
     log.trace("begin route post volume");
 
     try {
@@ -1623,7 +1641,7 @@ router.post('/events/:eventID/providers/spotify/volume', async function(req, res
     log.trace("end route post volume");
 });
 
-router.delete('/events/:eventID/providers/spotify/:providerID', async function(req, res) {
+router.delete('/events/:eventID/providers/spotify/:providerID', async function (req, res) {
     log.trace("begin route delete provider");
 
     try {
@@ -1643,7 +1661,7 @@ router.delete('/events/:eventID/providers/spotify/:providerID', async function(r
     log.trace("end route delete provider");
 });
 
-router.get('/events/:eventID/providers/spotify/search', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/search', async function (req, res) {
     log.trace("begin searchTrack");
     try {
         let eventID = req.params.eventID;
@@ -1660,7 +1678,7 @@ router.get('/events/:eventID/providers/spotify/search', async function(req, res)
 });
 
 
-router.get('/events/:eventID/providers/spotify/tracks/:trackID', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/tracks/:trackID', async function (req, res) {
     log.trace("begin route get tracks");
 
     try {
@@ -1676,7 +1694,7 @@ router.get('/events/:eventID/providers/spotify/tracks/:trackID', async function(
     log.trace("end route get tracks");
 });
 
-router.get('/events/:eventID/providers/spotify/pause', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/pause', async function (req, res) {
     log.trace("begin pause route");
 
     try {
@@ -1692,7 +1710,7 @@ router.get('/events/:eventID/providers/spotify/pause', async function(req, res) 
 });
 
 
-router.get('/events/:eventID/providers/spotify/play/:trackID', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/play/:trackID', async function (req, res) {
     log.trace("begin play route");
 
     try {
@@ -1709,7 +1727,7 @@ router.get('/events/:eventID/providers/spotify/play/:trackID', async function(re
     log.trace("end play route");
 });
 
-router.get('/events/:eventID/providers/spotify/playlists', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/playlists', async function (req, res) {
     log.trace("begin get playlists");
 
     try {
@@ -1729,7 +1747,7 @@ router.get('/events/:eventID/providers/spotify/playlists', async function(req, r
     }
 });
 
-router.get('/events/:eventID/providers/spotify/playlist/:playlistID', async function(req, res) {
+router.get('/events/:eventID/providers/spotify/playlist/:playlistID', async function (req, res) {
     log.trace("begin begin get playlist");
 
     try {
@@ -1750,7 +1768,7 @@ router.get('/events/:eventID/providers/spotify/playlist/:playlistID', async func
     }
 });
 
-async function readyAndHealthCheck(req, res) {
+async function readyAndHealthCheck (req, res) {
     log.trace("begin readyAndHealthCheck");
     // Default: not ready:
     let status = 500;
@@ -1775,7 +1793,7 @@ router.get('/ready', readyAndHealthCheck);
 router.get('/health', readyAndHealthCheck);
 
 
-router.get('/internal/dump', async function(req, res) {
+router.get('/internal/dump', async function (req, res) {
     log.trace("begin dump");
     try {
         let it = await cacheState.iterator(10);
@@ -1794,7 +1812,7 @@ router.get('/internal/dump', async function(req, res) {
 });
 
 
-router.get('/internal/searchPlaylist', async function(req, res) {
+router.get('/internal/searchPlaylist', async function (req, res) {
     log.trace("begin export_playlist");
 
     try {
@@ -1809,7 +1827,7 @@ router.get('/internal/searchPlaylist', async function(req, res) {
     }
 });
 
-router.get('/internal/exportPlaylist', async function(req, res) {
+router.get('/internal/exportPlaylist', async function (req, res) {
     log.trace("begin export_playlist");
 
     try {
@@ -1854,7 +1872,7 @@ router.get('/internal/exportPlaylist', async function(req, res) {
 
 app.use("/api/provider-spotify/v1", router);
 
-setImmediate(async function() {
+setImmediate(async function () {
 
     try {
         loadGenreMapFromFile();
@@ -1867,7 +1885,7 @@ setImmediate(async function() {
         await refreshExpiredTokens();
         setInterval(refreshExpiredTokens, SPOTIFY_REFRESH_TOKEN_INTERVAL);
 
-        const server = app.listen(PORT, function() {
+        const server = app.listen(PORT, function () {
             log.info('Now listening on port *:' + PORT);
         });
         

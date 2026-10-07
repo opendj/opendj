@@ -32,18 +32,18 @@ const writeFile = promisify(fs.writeFile);
 const readFile = promisify(fs.readFile);
 
 async function updateApplicationYaml () {
-  const applicationyaml = jsyaml.safeLoad(await readFile(`${__dirname}/.openshiftio/application.yaml`, {encoding: 'utf8'}));
-  // We just need to update the RELEASE_VERSION parameter
-  applicationyaml.parameters = applicationyaml.parameters.map(param => {
-    if (param.name === 'RELEASE_VERSION') {
-      param.value = packagejson.version;
-    }
+    const applicationyaml = jsyaml.safeLoad(await readFile(`${__dirname}/.openshiftio/application.yaml`, {encoding: 'utf8'}));
+    // We just need to update the RELEASE_VERSION parameter
+    applicationyaml.parameters = applicationyaml.parameters.map(param => {
+        if (param.name === 'RELEASE_VERSION') {
+            param.value = packagejson.version;
+        }
 
-    return param;
-  });
+        return param;
+    });
 
-  // Now write the file back out
-  await writeFile(`${__dirname}/.openshiftio/application.yaml`, jsyaml.safeDump(applicationyaml, {skipInvalid: true}), {encoding: 'utf8'});
+    // Now write the file back out
+    await writeFile(`${__dirname}/.openshiftio/application.yaml`, jsyaml.safeDump(applicationyaml, {skipInvalid: true}), {encoding: 'utf8'});
 }
 
 updateApplicationYaml();
