@@ -416,7 +416,7 @@ async function ensureNewEventVersionWithAccounts (event) {
 
 
 function getTemporarySpotifyApi () {
-    log.trace("begin getTemporarySpotifyApi clientId=>%s<, clientSecret=>%s<, redirectUri=>%s<", spotifyClientID, spotifyClientSecret, spotifyRedirectUri);
+    log.trace("begin getTemporarySpotifyApi clientId=>%s<, redirectUri=>%s<", spotifyClientID, spotifyRedirectUri);
     return new SpotifyWebApi({
         clientId: spotifyClientID,
         clientSecret: spotifyClientSecret,
@@ -657,6 +657,7 @@ router.get('/auth_callback', async function (req, res) {
     let user = splitter[1];
     log.debug("code = %s, state=%s, event=%s, user=%s", code, state, eventID, user);
 
+    let step = "authorizationCodeGrant";
     try {
         // Trade CODE into TOKENS:
         log.debug("authorizationCodeGrant with code=%s", code);
@@ -667,10 +668,12 @@ router.get('/auth_callback', async function (req, res) {
         spotifyApi.setAccessToken(tokenData.body.access_token);
 
         log.debug("Get information about user from spotify");
+        step = "getMe";
         let spotifyUser = await spotifyApi.getMe();
         log.trace("spotifyUser", spotifyUser.body);
 
         log.debug("Build account object with spotify user for eventID=", eventID);
+        step = "getEvent";
         let event = await getEvent(eventID);
         let accountID = spotifyUser.body.id;
         let account = getAccountForEvent(event, accountID);
@@ -678,9 +681,11 @@ router.get('/auth_callback', async function (req, res) {
         updateAccountFromSpotifyUser(account, spotifyUser.body, user);
 
         log.debug("Auto select device for new account");
+        step = "autoSelectDevice";
         await autoSelectDevice(spotifyApi, account, event);
 
         log.debug("Test play bohemian rhapsody to ensure it really works on device ", account.currentDevice);
+        step = "testPlay";
         await spotifyApi.play({ uris: ["spotify:track:4u7EnebtmKWzUH433cf5Qv"], device_id: account.currentDevice });
 
         log.debug("Don't forget to stop it after 10seconds")
@@ -694,6 +699,7 @@ router.get('/auth_callback', async function (req, res) {
         }, 10000);
 
         log.debug('Hooray, all worked out! Now store the new account.');
+        step = "addAccountToEvent";
         const trackStarted = await addAccountToEvent(event, account, spotifyUser.body);
         fireEventStateChange(event);
         if (trackStarted) {
@@ -721,7 +727,7 @@ router.get('/auth_callback', async function (req, res) {
 
         res.send("<html><head><meta http-equiv=\"refresh\" content=\"10;url=" + continueWith + "\"/></head><body><h1>" + msg + "</h1></body></html>");
     } catch (err) {
-        log.trace("auth shit happened!", err)
+        log.trace("auth_callback failed in step %s with statusCode=%s body=%s", step, err.statusCode, JSON.stringify(err.body), err);
         let errTxt = '' + JSON.stringify(err);
         let msg = '<html><body><h1>';
         if (errTxt.includes('Forbidden')) {
@@ -731,8 +737,8 @@ router.get('/auth_callback', async function (req, res) {
             log.trace('not found');
             msg = 'Spotify Login was successful, but playing a song failed due to no device available.<br>On the device you want to listen to the playlist, press play on the desired device to ensure the device is active.<br>Then try again.<br>(SPTY-334)';
         } else {
-            log.error("authorizationCodeGrant processing failed for event %s with err", eventID, err);
-            msg = "Something unexpected went wrong!<br><br>" + errTxt;
+            log.error("auth_callback failed for event %s in step %s with statusCode=%s body=%s", eventID, step, err.statusCode, JSON.stringify(err.body), err);
+            msg = "Something unexpected went wrong in step " + step + " (HTTP " + err.statusCode + ")!<br><br>" + errTxt;
         }
         msg = msg + '<br><br><a href="/' + eventID + '">Return to OpenDJ</>'
         msg = msg + '</h1></body></html>'

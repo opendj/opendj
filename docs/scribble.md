@@ -66,13 +66,13 @@ http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/logi
 
 
 
-http://localhost:8081/api/provider-spotify/v1/events/0/providers/spotify/login
-http://localhost:8081/api/provider-spotify/v1/events/0/providers/spotify/currentTrack
-http://localhost:8081/api/provider-spotify/v1/events/0/providers/spotify/devices
-http://localhost:8081/api/provider-spotify/v1/events/0/providers/spotify/search?q=Michael+Jackson
+http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/login
+http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/currentTrack
+http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/devices
+http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/search?q=Michael+Jackson
 http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/tracks/5ftamIDoDRpEvlZinDuNNW
 http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/pause/
-http://localhost:8081/api/provider-spotify/v1/events/0/providers/spotify/play/5ftamIDoDRpEvlZinDuNNW
+http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/play/5ftamIDoDRpEvlZinDuNNW
 
 http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/play/5ftamIDoDRpEvlZinDuNNW?pos=5000
 
@@ -90,6 +90,8 @@ http://dev.opendj.io/api/provider-spotify/v1/events/dan/providers/spotify/login
 http://dev.opendj.io/api/provider-spotify/v1/events/dan/providers/spotify/tracks/5ftamIDoDRpEvlZinDuNNW
 
 https://www.opendj.io/api/provider-spotify/v1/events/demo/providers/spotify/devices
+
+https://www.opendj.io/api/provider-spotify/v1/events/horsttest/providers/spotify/devices
 
 #
 curl -d '{ "currentDevice": "52e43fe15bf7fecf03e401ebe7af9519f0252d35"}' -H "Content-Type: application/json" -X POST  http://localhost:8081/api/provider-spotify/v1/events/demo/providers/spotify/devices

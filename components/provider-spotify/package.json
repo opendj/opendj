@@ -3,7 +3,9 @@
     "version": "1.0.0",
     "scripts": {
         "lint": "eslint .",
-        "start": "node ."
+        "start": "node .",
+        "test": "node --test test/integration.test.js",
+        "test:playback": "TEST_PLAYBACK=true node --test test/integration.test.js"
     },
     "main": "./app.js",
     "files": [
