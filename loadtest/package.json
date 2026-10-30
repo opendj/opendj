@@ -1,0 +1,17 @@
+{
+    "name": "opendj-loadtest",
+    "version": "1.0.0",
+    "description": "Simulates concurrent OpenDJ event participants and verifies playlist consistency under load",
+    "private": true,
+    "main": "opendj-loadtest.js",
+    "scripts": {
+        "start": "node opendj-loadtest.js",
+        "smoke": "USERS=5 RAMP_UP_SECONDS=5 DURATION_SECONDS=30 node opendj-loadtest.js"
+    },
+    "engines": {
+        "node": ">=18"
+    },
+    "dependencies": {
+        "socket.io-client": "2.5.0"
+    }
+}
