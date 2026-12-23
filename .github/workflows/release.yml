@@ -141,9 +141,22 @@ jobs:
         run: |
           NEW_VERSION="${{ needs.create-version.outputs.new_version }}"
           CURRENT_DATE=$(date +%d.%m.%Y)
+          NEW_LINE="V$NEW_VERSION  | $CURRENT_DATE | Automated release"
+          # Escape dots so the version is matched literally in regexes below
+          VERSION_RE="${NEW_VERSION//./\\.}"
 
-          # Update the current version line
-          sed -i "s/^V[0-9]\+\.[0-9]\+\.[0-9]\+.*$/V$NEW_VERSION  | $CURRENT_DATE | Automated release/" VERSIONS.md
+          # Update only the "Current Version" line (the first V-line in the file).
+          # Do NOT touch the version history table.
+          sed -i "0,/^V[0-9]\+\.[0-9]\+\.[0-9]\+.*$/s//V$NEW_VERSION  | $CURRENT_DATE | Automated release/" VERSIONS.md
+
+          # Insert a new row at the top of the history table, right after the
+          # table header separator, unless this version is already recorded there
+          # (the current-version line also matches, so expect 2 occurrences if present).
+          OCCURRENCES=$(grep -cE "^V$VERSION_RE[[:space:]]" VERSIONS.md || true)
+          if [ "$OCCURRENCES" -lt 2 ]; then
+            sed -i "/^------- | ---------- | ------------$/a\\
+          $NEW_LINE" VERSIONS.md
+          fi
 
           echo "Updated VERSIONS.md with version $NEW_VERSION"
 
